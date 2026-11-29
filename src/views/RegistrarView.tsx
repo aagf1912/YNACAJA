@@ -59,6 +59,7 @@ interface BorradorRegistro {
   categoria: CategoriaMovimiento;
   monto: string;
   montoMixtoBanco: string;
+  montoMixtoPunto?: string;
   montoMixtoEfectivo: string;
   montoMixtoDivisas: string;
   descripcion: string;
@@ -97,6 +98,9 @@ export const RegistrarView: React.FC<Props> = ({
   const [monto, setMonto] = useState<string>(() => leerBorrador().monto || '');
   const [montoBancoBs, setMontoBancoBs] = useState<string>(
     () => leerBorrador().montoMixtoBanco || ''
+  );
+  const [montoPuntoBs, setMontoPuntoBs] = useState<string>(
+    () => leerBorrador().montoMixtoPunto || ''
   );
   const [montoEfectivoBs, setMontoEfectivoBs] = useState<string>(
     () => leerBorrador().montoMixtoEfectivo || ''
@@ -138,9 +142,10 @@ export const RegistrarView: React.FC<Props> = ({
 
   // Cálculos en vivo para Pago Mixto
   const numBancoBs = parseFloat(montoBancoBs.replace(',', '.')) || 0;
+  const numPuntoBs = modo === 'ventas' ? (parseFloat(montoPuntoBs.replace(',', '.')) || 0) : 0;
   const numEfectivoBs = parseFloat(montoEfectivoBs.replace(',', '.')) || 0;
   const numDivisasUsd = parseFloat(montoDivisasUsd.replace(',', '.')) || 0;
-  const totalMixtoBs = numBancoBs + numEfectivoBs + (numDivisasUsd * tasaSegura);
+  const totalMixtoBs = numBancoBs + numPuntoBs + numEfectivoBs + (numDivisasUsd * tasaSegura);
   const totalMixtoUsd = tasaSegura > 0 ? totalMixtoBs / tasaSegura : 0;
 
   // Auto-guardado en sessionStorage cada vez que cambie algún campo
@@ -159,6 +164,7 @@ export const RegistrarView: React.FC<Props> = ({
       categoria: categoriaGasto,
       monto,
       montoMixtoBanco: montoBancoBs,
+      montoMixtoPunto: montoPuntoBs,
       montoMixtoEfectivo: montoEfectivoBs,
       montoMixtoDivisas: montoDivisasUsd,
       descripcion,
@@ -177,6 +183,7 @@ export const RegistrarView: React.FC<Props> = ({
     categoriaGasto,
     monto,
     montoBancoBs,
+    montoPuntoBs,
     montoEfectivoBs,
     montoDivisasUsd,
     descripcion,
@@ -186,6 +193,7 @@ export const RegistrarView: React.FC<Props> = ({
     descripcion.trim() ||
     monto.trim() ||
     montoBancoBs.trim() ||
+    montoPuntoBs.trim() ||
     montoEfectivoBs.trim() ||
     montoDivisasUsd.trim()
   );
@@ -196,6 +204,7 @@ export const RegistrarView: React.FC<Props> = ({
     } catch (e) {}
     setMonto('');
     setMontoBancoBs('');
+    setMontoPuntoBs('');
     setMontoEfectivoBs('');
     setMontoDivisasUsd('');
     setDescripcion('');
@@ -221,7 +230,7 @@ export const RegistrarView: React.FC<Props> = ({
     let catMov: CategoriaMovimiento = categoriaGasto;
 
     if (modo === 'ventas') {
-      tipoMov = 'venta';
+      tipoMov = 'ingreso';
       natMov = 'Ventas';
       catMov = 'Ventas';
     } else if (modo === 'personal') {
@@ -235,16 +244,21 @@ export const RegistrarView: React.FC<Props> = ({
     }
 
     // =========================================================================
-    // FLUJO 1: PAGO MIXTO (Solo Gastos o Personal)
+    // FLUJO 1: PAGO MIXTO (Ventas, Gastos o Personal)
     // =========================================================================
-    if (metodoPago === 'pago_mixto' && (modo === 'gastos' || modo === 'personal')) {
+    if (metodoPago === 'pago_mixto') {
       const numBanco = parseFloat(montoBancoBs.replace(',', '.')) || 0;
+      const numPunto = modo === 'ventas' ? (parseFloat(montoPuntoBs.replace(',', '.')) || 0) : 0;
       const numEfectivo = parseFloat(montoEfectivoBs.replace(',', '.')) || 0;
       const numDivisas = parseFloat(montoDivisasUsd.replace(',', '.')) || 0;
 
-      const camposConMonto = (numBanco > 0 ? 1 : 0) + (numEfectivo > 0 ? 1 : 0) + (numDivisas > 0 ? 1 : 0);
-      if (camposConMonto === 0 || (numBanco <= 0 && numEfectivo <= 0 && numDivisas <= 0)) {
-        setErrorMensaje('Por favor ingresa un monto válido mayor a 0 en al menos uno de los bolsillos.');
+      const camposConMonto =
+        (numBanco > 0 ? 1 : 0) +
+        (numPunto > 0 ? 1 : 0) +
+        (numEfectivo > 0 ? 1 : 0) +
+        (numDivisas > 0 ? 1 : 0);
+      if (camposConMonto === 0) {
+        setErrorMensaje('Por favor ingresa un monto válido mayor a 0 en al menos uno de los métodos de pago.');
         return;
       }
 
@@ -262,7 +276,7 @@ export const RegistrarView: React.FC<Props> = ({
         itemsAInsertar.push({
           fecha,
           descripcion: descConSufijo,
-          tipo: 'gasto',
+          tipo: tipoMov,
           naturaleza: natMov,
           categoria: catMov,
           metodo_pago: 'pago_movil',
@@ -273,6 +287,29 @@ export const RegistrarView: React.FC<Props> = ({
           monto_usd: mUsd,
           tasa_aplicada: tasaSegura,
           tasa: tasaSegura,
+          tasa_bcv: tasaSegura,
+          puesto_id: puestoId || null,
+        });
+      }
+
+      if (numPunto > 0 && modo === 'ventas') {
+        const mBs = Math.round(numPunto * 100) / 100;
+        const mUsd = Math.round((numPunto / tasaSegura) * 100) / 100;
+        itemsAInsertar.push({
+          fecha,
+          descripcion: descConSufijo,
+          tipo: tipoMov,
+          naturaleza: natMov,
+          categoria: catMov,
+          metodo_pago: 'punto_venta',
+          moneda_original: 'VES',
+          moneda: 'VES',
+          monto_original: mBs,
+          monto_bs: mBs,
+          monto_usd: mUsd,
+          tasa_aplicada: tasaSegura,
+          tasa: tasaSegura,
+          tasa_bcv: tasaSegura,
           puesto_id: puestoId || null,
         });
       }
@@ -283,7 +320,7 @@ export const RegistrarView: React.FC<Props> = ({
         itemsAInsertar.push({
           fecha,
           descripcion: descConSufijo,
-          tipo: 'gasto',
+          tipo: tipoMov,
           naturaleza: natMov,
           categoria: catMov,
           metodo_pago: 'efectivo_bs',
@@ -294,6 +331,7 @@ export const RegistrarView: React.FC<Props> = ({
           monto_usd: mUsd,
           tasa_aplicada: tasaSegura,
           tasa: tasaSegura,
+          tasa_bcv: tasaSegura,
           puesto_id: puestoId || null,
         });
       }
@@ -304,7 +342,7 @@ export const RegistrarView: React.FC<Props> = ({
         itemsAInsertar.push({
           fecha,
           descripcion: descConSufijo,
-          tipo: 'gasto',
+          tipo: tipoMov,
           naturaleza: natMov,
           categoria: catMov,
           metodo_pago: 'divisa',
@@ -315,6 +353,7 @@ export const RegistrarView: React.FC<Props> = ({
           monto_usd: mUsd,
           tasa_aplicada: tasaSegura,
           tasa: tasaSegura,
+          tasa_bcv: tasaSegura,
           puesto_id: puestoId || null,
         });
       }
@@ -377,14 +416,16 @@ export const RegistrarView: React.FC<Props> = ({
           sessionStorage.removeItem(BORRADOR_KEY);
         } catch (e) {}
         setMontoBancoBs('');
+        setMontoPuntoBs('');
         setMontoEfectivoBs('');
         setMontoDivisasUsd('');
         setDescripcion('');
 
-        const totUsd = numDivisas + (numBanco + numEfectivo) / tasaSegura;
-        const totBs = numBanco + numEfectivo + (numDivisas * tasaSegura);
+        const totUsd = numDivisas + (numBanco + numPunto + numEfectivo) / tasaSegura;
+        const totBs = numBanco + numPunto + numEfectivo + (numDivisas * tasaSegura);
+        const tipoLabel = modo === 'ventas' ? 'venta mixta' : modo === 'personal' ? 'retiro mixto' : 'pago mixto';
         setExitoMensaje(
-          `✓ Guardado con éxito pago mixto: $${formatNumber(totUsd)} USD (≈ Bs. ${formatNumber(totBs)}) distribuido en ${itemsAInsertar.length} bolsillo(s).`
+          `✓ Guardado con éxito ${tipoLabel}: $${formatNumber(totUsd)} USD (≈ Bs. ${formatNumber(totBs)}) distribuido en ${itemsAInsertar.length} método(s).`
         );
       } catch (err: any) {
         setErrorMensaje(err?.message || 'Error al guardar el pago mixto. Inténtalo nuevamente.');
@@ -545,7 +586,6 @@ export const RegistrarView: React.FC<Props> = ({
                 type="button"
                 onClick={() => {
                   setModo('ventas');
-                  if (metodoPago === 'pago_mixto') setMetodoPago('pago_movil');
                   setErrorMensaje(null);
                 }}
                 className={`min-h-[56px] flex flex-col items-center justify-center py-3 px-2 rounded-xl border text-center transition-all cursor-pointer ${
@@ -605,91 +645,109 @@ export const RegistrarView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 3. Selector de Método de Pago */}
+          {/* 3. Selector de Método de Pago y Alternar Pago Mixto */}
           <div>
-            <label className="block text-xs font-semibold text-zinc-500 mb-2">
-              Método de Pago
-            </label>
-            <div
-              className={`grid gap-2.5 ${
-                modo === 'ventas' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-5'
-              }`}
-            >
-              {/* Pago Móvil */}
-              <button
-                type="button"
-                onClick={() => setMetodoPago('pago_movil')}
-                className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
-                  metodoPago === 'pago_movil'
-                    ? 'border-[#1E3A3A] bg-[#1E3A3A] text-white font-bold shadow-xs'
-                    : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
-                }`}
-              >
-                <Smartphone size={14} />
-                <span>Pago Móvil</span>
-              </button>
-
-              {/* Efectivo Bs */}
-              <button
-                type="button"
-                onClick={() => setMetodoPago('efectivo_bs')}
-                className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
-                  metodoPago === 'efectivo_bs'
-                    ? 'border-[#1E3A3A] bg-[#1E3A3A] text-white font-bold shadow-xs'
-                    : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
-                }`}
-              >
-                <Banknote size={14} />
-                <span>Efectivo (Bs)</span>
-              </button>
-
-              {/* Punto de Venta */}
-              <button
-                type="button"
-                onClick={() => setMetodoPago('punto_venta')}
-                className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
-                  metodoPago === 'punto_venta'
-                    ? 'border-[#1E3A3A] bg-[#1E3A3A] text-white font-bold shadow-xs'
-                    : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
-                }`}
-              >
-                <CreditCard size={14} />
-                <span>Punto de Venta</span>
-              </button>
-
-              {/* Divisas ($) */}
-              <button
-                type="button"
-                onClick={() => setMetodoPago('divisa')}
-                className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
-                  metodoPago === 'divisa'
-                    ? 'border-[#15803D] bg-[#15803D] text-white font-bold shadow-xs'
-                    : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
-                }`}
-              >
-                <DollarSign size={14} />
-                <span>Divisas ($)</span>
-              </button>
-
-              {/* Pago Mixto (Solo disponible para Gastos y Personal) */}
-              {(modo === 'gastos' || modo === 'personal') && (
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-semibold text-zinc-500">
+                Método de Pago
+              </label>
+              {/* Toggle Pago Único / Dividir en Pago Mixto */}
+              <div className="inline-flex p-0.5 bg-zinc-100 rounded-lg border border-zinc-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (metodoPago === 'pago_mixto') setMetodoPago('pago_movil');
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-all cursor-pointer ${
+                    metodoPago !== 'pago_mixto'
+                      ? 'bg-white text-[#18181B] shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                >
+                  Pago Único
+                </button>
                 <button
                   type="button"
                   onClick={() => setMetodoPago('pago_mixto')}
-                  className={`col-span-2 sm:col-span-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-all flex items-center gap-1 cursor-pointer ${
                     metodoPago === 'pago_mixto'
-                      ? 'border-[#2C474E] bg-[#2C474E] text-white font-bold shadow-xs'
-                      : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
+                      ? 'bg-[#2C474E] text-white shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
                   }`}
                 >
                   <Layers
-                    size={14}
-                    className={metodoPago === 'pago_mixto' ? 'text-[#86EFAC]' : 'text-zinc-500'}
+                    size={12}
+                    className={metodoPago === 'pago_mixto' ? 'text-[#86EFAC]' : 'text-zinc-400'}
                   />
-                  <span>Pago Mixto</span>
+                  <span>Dividir en Pago Mixto</span>
                 </button>
-              )}
+              </div>
             </div>
+
+            {/* Si Pago Único: mostrar botones de métodos individuales */}
+            {metodoPago !== 'pago_mixto' && (
+              <div
+                className={`grid gap-2.5 ${
+                  modo === 'ventas' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'
+                }`}
+              >
+                {/* Pago Móvil */}
+                <button
+                  type="button"
+                  onClick={() => setMetodoPago('pago_movil')}
+                  className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
+                    metodoPago === 'pago_movil'
+                      ? 'border-[#1E3A3A] bg-[#1E3A3A] text-white font-bold shadow-xs'
+                      : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
+                  }`}
+                >
+                  <Smartphone size={14} />
+                  <span>Pago Móvil</span>
+                </button>
+
+                {/* Efectivo Bs */}
+                <button
+                  type="button"
+                  onClick={() => setMetodoPago('efectivo_bs')}
+                  className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
+                    metodoPago === 'efectivo_bs'
+                      ? 'border-[#1E3A3A] bg-[#1E3A3A] text-white font-bold shadow-xs'
+                      : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
+                  }`}
+                >
+                  <Banknote size={14} />
+                  <span>Efectivo (Bs)</span>
+                </button>
+
+                {/* Punto de Venta */}
+                <button
+                  type="button"
+                  onClick={() => setMetodoPago('punto_venta')}
+                  className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
+                    metodoPago === 'punto_venta'
+                      ? 'border-[#1E3A3A] bg-[#1E3A3A] text-white font-bold shadow-xs'
+                      : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
+                  }`}
+                >
+                  <CreditCard size={14} />
+                  <span>Punto de Venta</span>
+                </button>
+
+                {/* Divisas ($) */}
+                <button
+                  type="button"
+                  onClick={() => setMetodoPago('divisa')}
+                  className={`min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs transition-all cursor-pointer ${
+                    metodoPago === 'divisa'
+                      ? 'border-[#15803D] bg-[#15803D] text-white font-bold shadow-xs'
+                      : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 font-medium'
+                  }`}
+                >
+                  <DollarSign size={14} />
+                  <span>Divisas ($)</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 4. Categoría opcional para Gastos */}
@@ -716,25 +774,25 @@ export const RegistrarView: React.FC<Props> = ({
           )}
 
           {/* 5. Inputs de Monto */}
-          {metodoPago === 'pago_mixto' && (modo === 'gastos' || modo === 'personal') ? (
-            /* Modo Pago Mixto: 3 inputs (uno por bolsillo real) */
+          {metodoPago === 'pago_mixto' ? (
+            /* Modo Pago Mixto: inputs compactos en grilla grid-cols-2 */
             <div className="space-y-3 p-3.5 sm:p-4 bg-zinc-50/70 border border-zinc-200/90 rounded-2xl">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-[#18181B] flex items-center gap-1.5">
                   <Layers size={14} className="text-[#2C474E]" />
-                  <span>Montos por Bolsillo (Pago Mixto)</span>
+                  <span>Montos por Método (Pago Mixto)</span>
                 </label>
                 <span className="text-[11px] text-zinc-500 font-medium">
-                  Llena 2 o los 3 bolsillos
+                  {modo === 'ventas' ? 'Desglose de la venta' : 'Distribución por bolsillo'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* a) Banco / Pago Móvil (Bs) */}
+              <div className={`grid gap-2.5 ${modo === 'ventas' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
+                {/* a) Pago Móvil (Bs) */}
                 <div className="bg-white p-2.5 rounded-xl border border-zinc-200 shadow-2xs">
                   <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
                     <Smartphone size={13} className="text-[#1E3A3A] shrink-0" />
-                    <span className="truncate">Banco / Pago Móvil (Bs)</span>
+                    <span className="truncate">Pago Móvil (Bs)</span>
                   </label>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400">
@@ -752,7 +810,31 @@ export const RegistrarView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* b) Efectivo (Bs) */}
+                {/* b) Punto de Venta (Bs) - Solo en Ventas */}
+                {modo === 'ventas' && (
+                  <div className="bg-white p-2.5 rounded-xl border border-zinc-200 shadow-2xs">
+                    <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
+                      <CreditCard size={13} className="text-[#1E3A3A] shrink-0" />
+                      <span className="truncate">Punto de Venta (Bs)</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400">
+                        Bs.
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={montoPuntoBs}
+                        onChange={(e) => setMontoPuntoBs(limpiarInputDecimal(e.target.value))}
+                        placeholder="0.00"
+                        className="w-full min-h-[42px] pl-9 pr-2.5 py-2 text-sm sm:text-base font-bold border border-zinc-200 rounded-lg bg-[#FAFAFA] text-[#18181B] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1E3A3A] tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* c) Efectivo (Bs) */}
                 <div className="bg-white p-2.5 rounded-xl border border-zinc-200 shadow-2xs">
                   <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
                     <Banknote size={13} className="text-emerald-600 shrink-0" />
@@ -774,7 +856,7 @@ export const RegistrarView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* c) Divisas ($ USD) */}
+                {/* d) Divisas ($ USD) */}
                 <div className="bg-white p-2.5 rounded-xl border border-zinc-200 shadow-2xs">
                   <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
                     <DollarSign size={13} className="text-amber-600 shrink-0" />
@@ -797,11 +879,11 @@ export const RegistrarView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Resumen en vivo: Total del Gasto Combinado */}
+              {/* Resumen en vivo: Total Combinado */}
               <div className="bg-white border border-zinc-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
                 <div>
                   <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider block">
-                    Total del Gasto
+                    {modo === 'ventas' ? 'Total Venta Combinada' : 'Total del Gasto'}
                   </span>
                   <span className="text-[10px] text-zinc-400 font-medium">
                     Tasa BCV: {formatNumber(tasaSegura)} Bs/$
@@ -921,8 +1003,10 @@ export const RegistrarView: React.FC<Props> = ({
               <>
                 <CheckCircle2 size={17} />
                 <span>
-                  {metodoPago === 'pago_mixto' && (modo === 'gastos' || modo === 'personal')
-                    ? 'Guardar Pago Mixto'
+                  {metodoPago === 'pago_mixto'
+                    ? modo === 'ventas'
+                      ? 'Guardar Venta (Pago Mixto)'
+                      : 'Guardar Pago Mixto'
                     : modo === 'ventas'
                     ? 'Guardar Venta'
                     : modo === 'personal'

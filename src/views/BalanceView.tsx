@@ -17,6 +17,8 @@ import {
   Smartphone,
   Banknote,
   Clock,
+  Layers,
+  DollarSign,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -370,6 +372,18 @@ export const BalanceView: React.FC<Props> = ({
   const [montoUSDInput, setMontoUSDInput] = useState<string>('');
   const [tasaPagoComision, setTasaPagoComision] = useState<string>('');
   const [metodoPagoComision, setMetodoPagoComision] = useState<'pago_movil' | 'efectivo_bs'>('pago_movil');
+  const [modoPagoComision, setModoPagoComision] = useState<'unico' | 'mixto'>('unico');
+  const [comisionPagoMovilBs, setComisionPagoMovilBs] = useState<string>('');
+  const [comisionEfectivoBs, setComisionEfectivoBs] = useState<string>('');
+  const [comisionDivisasUSD, setComisionDivisasUSD] = useState<string>('');
+
+  // Cálculos en vivo para Pago Mixto de comisiones
+  const tasaComisionNum = parseFloat(tasaPagoComision) || tasaActual || 100;
+  const numComisionPagoMovil = parseFloat(comisionPagoMovilBs.replace(',', '.')) || 0;
+  const numComisionEfectivo = parseFloat(comisionEfectivoBs.replace(',', '.')) || 0;
+  const numComisionDivisas = parseFloat(comisionDivisasUSD.replace(',', '.')) || 0;
+  const totalComisionMixtoBs = numComisionPagoMovil + numComisionEfectivo + (numComisionDivisas * tasaComisionNum);
+  const totalComisionMixtoUSD = tasaComisionNum > 0 ? totalComisionMixtoBs / tasaComisionNum : 0;
 
   // Abrir modal de pago de comisión con datos precargados (liquidar saldo pendiente o adelanto)
   const handleAbrirModalPago = (
@@ -387,6 +401,10 @@ export const BalanceView: React.FC<Props> = ({
     if (p.id === 'sin-puesto') return;
     setTasaPagoComision(tasaActual > 0 ? String(tasaActual) : '100');
     setMetodoPagoComision('pago_movil');
+    setModoPagoComision('unico');
+    setComisionPagoMovilBs('');
+    setComisionEfectivoBs('');
+    setComisionDivisasUSD('');
     const valorInicialUSD = esAdelanto ? '' : (p.pendienteUsd > 0 ? String(p.pendienteUsd) : '');
     setMontoUSDInput(valorInicialUSD);
     setPagoModalData({
@@ -404,12 +422,6 @@ export const BalanceView: React.FC<Props> = ({
   const handleConfirmarPago = async () => {
     if (!pagoModalData || liquidandoPuestoId) return;
 
-    const montoUSDNum = parseFloat(montoUSDInput);
-    if (isNaN(montoUSDNum) || montoUSDNum <= 0) {
-      alert('Ingresa un monto en dólares ($ USD) válido mayor a 0.');
-      return;
-    }
-
     const tasaNum = parseFloat(tasaPagoComision);
     if (isNaN(tasaNum) || tasaNum <= 0) {
       alert('Ingresa una tasa BCV válida mayor a 0.');
@@ -422,6 +434,127 @@ export const BalanceView: React.FC<Props> = ({
       fechaHoyVzla >= infoSemana.semanaInicio && fechaHoyVzla <= fechaDomingoSemana
         ? fechaHoyVzla
         : infoSemana.semanaFin;
+
+    // FLUJO PAGO MIXTO
+    if (modoPagoComision === 'mixto') {
+      const numPagoMovil = parseFloat(comisionPagoMovilBs.replace(',', '.')) || 0;
+      const numEfectivo = parseFloat(comisionEfectivoBs.replace(',', '.')) || 0;
+      const numDivisas = parseFloat(comisionDivisasUSD.replace(',', '.')) || 0;
+
+      const camposConMonto =
+        (numPagoMovil > 0 ? 1 : 0) +
+        (numEfectivo > 0 ? 1 : 0) +
+        (numDivisas > 0 ? 1 : 0);
+
+      if (camposConMonto === 0) {
+        alert('Ingresa un monto válido mayor a 0 en al menos uno de los métodos de pago mixto.');
+        return;
+      }
+
+      const totalBsCalculado = numPagoMovil + numEfectivo + (numDivisas * tasaNum);
+      const totalUSDCalculado = tasaNum > 0 ? totalBsCalculado / tasaNum : 0;
+      const esPagoTotal = comisionUSD > 0 && totalUSDCalculado >= comisionUSD - 0.01;
+      const descBase = esPagoTotal
+        ? `Liquidación Comisión ${puestoNombre} (${infoSemana.rangoTexto})`
+        : `Adelanto Comisión ${puestoNombre}`;
+      const descPago = `${descBase} (Pago Mixto)`;
+
+      const movsParaInsertar: any[] = [];
+
+      if (numPagoMovil > 0) {
+        const mBs = Math.round(numPagoMovil * 100) / 100;
+        const mUsd = Math.round((numPagoMovil / tasaNum) * 100) / 100;
+        movsParaInsertar.push({
+          fecha: fechaPago,
+          descripcion: descPago,
+          tipo: 'gasto',
+          naturaleza: 'Negocio',
+          categoria: 'Sueldos / Comisiones',
+          metodo_pago: 'pago_movil',
+          moneda_original: 'VES',
+          moneda: 'VES',
+          monto_original: mBs,
+          tasa_aplicada: tasaNum,
+          tasa: tasaNum,
+          tasa_bcv: tasaNum,
+          monto_bs: mBs,
+          monto_usd: mUsd,
+          puesto_id: puestoId,
+        });
+      }
+
+      if (numEfectivo > 0) {
+        const mBs = Math.round(numEfectivo * 100) / 100;
+        const mUsd = Math.round((numEfectivo / tasaNum) * 100) / 100;
+        movsParaInsertar.push({
+          fecha: fechaPago,
+          descripcion: descPago,
+          tipo: 'gasto',
+          naturaleza: 'Negocio',
+          categoria: 'Sueldos / Comisiones',
+          metodo_pago: 'efectivo_bs',
+          moneda_original: 'VES',
+          moneda: 'VES',
+          monto_original: mBs,
+          tasa_aplicada: tasaNum,
+          tasa: tasaNum,
+          tasa_bcv: tasaNum,
+          monto_bs: mBs,
+          monto_usd: mUsd,
+          puesto_id: puestoId,
+        });
+      }
+
+      if (numDivisas > 0) {
+        const mUsd = Math.round(numDivisas * 100) / 100;
+        const mBs = Math.round(numDivisas * tasaNum * 100) / 100;
+        movsParaInsertar.push({
+          fecha: fechaPago,
+          descripcion: descPago,
+          tipo: 'gasto',
+          naturaleza: 'Negocio',
+          categoria: 'Sueldos / Comisiones',
+          metodo_pago: 'divisa',
+          moneda_original: 'USD',
+          moneda: 'USD',
+          monto_original: mUsd,
+          tasa_aplicada: tasaNum,
+          tasa: tasaNum,
+          tasa_bcv: tasaNum,
+          monto_bs: mBs,
+          monto_usd: mUsd,
+          puesto_id: puestoId,
+        });
+      }
+
+      setLiquidandoPuestoId(puestoId);
+      try {
+        await insertMovimientos(movsParaInsertar);
+
+        // Cerrar modal
+        setPagoModalData(null);
+
+        // Recargar movimientos para actualizar inmediatamente la interfaz
+        await cargarDatosCajaYMovimientos();
+        if (onRecargarDatos) {
+          await onRecargarDatos();
+        }
+      } catch (err: any) {
+        console.error('Error al registrar pago mixto de comisión:', err);
+        alert(err?.message || 'Error al procesar el pago mixto de comisión.');
+      } finally {
+        setLiquidandoPuestoId(null);
+      }
+      return;
+    }
+
+    // FLUJO PAGO ÚNICO (Existente)
+    const montoUSDNum = parseFloat(montoUSDInput);
+    if (isNaN(montoUSDNum) || montoUSDNum <= 0) {
+      alert('Ingresa un monto en dólares ($ USD) válido mayor a 0.');
+      return;
+    }
+
     const montoBsCalculado = Math.round(montoUSDNum * tasaNum * 100) / 100;
     const esPagoTotal = comisionUSD > 0 && montoUSDNum >= comisionUSD - 0.01;
     const descPago = esPagoTotal
@@ -443,6 +576,7 @@ export const BalanceView: React.FC<Props> = ({
           monto_original: montoBsCalculado,
           tasa_aplicada: tasaNum,
           tasa: tasaNum,
+          tasa_bcv: tasaNum,
           monto_bs: montoBsCalculado,
           monto_usd: montoUSDNum,
           puesto_id: puestoId,
@@ -1969,39 +2103,31 @@ export const BalanceView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Monto editable a liquidar en USD */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-[#18181B]">
-                    Monto a transferir en Dólares ($ USD):
-                  </label>
-                  {pagoModalData.comisionUSD > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setMontoUSDInput(String(pagoModalData.comisionUSD))}
-                      className="text-[11px] text-[#047857] hover:underline font-semibold cursor-pointer"
-                    >
-                      Sugerido: {formatUSD(pagoModalData.comisionUSD)}
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="any"
-                    value={montoUSDInput}
-                    onChange={(e) => setMontoUSDInput(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full p-2.5 text-sm font-mono font-bold border border-zinc-300 rounded-lg bg-white text-[#18181B] focus:ring-2 focus:ring-[#2C474E] focus:outline-none"
-                    autoFocus
-                  />
-                  <span className="absolute right-3 top-2.5 text-xs text-zinc-400 font-bold pointer-events-none">
-                    USD
-                  </span>
-                </div>
-                <span className="text-[10px] text-zinc-400 mt-0.5 block">
-                  Podés liquidar el saldo exacto, un pago parcial o un monto anticipado/adelanto.
-                </span>
+              {/* Toggle Modo: Pago Único vs Dividir en Pago Mixto */}
+              <div className="flex items-center justify-between p-1 bg-zinc-100 rounded-xl border border-zinc-200">
+                <button
+                  type="button"
+                  onClick={() => setModoPagoComision('unico')}
+                  className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                    modoPagoComision === 'unico'
+                      ? 'bg-white text-[#18181B] shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                >
+                  Pago Único
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModoPagoComision('mixto')}
+                  className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    modoPagoComision === 'mixto'
+                      ? 'bg-[#2C474E] text-white shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800'
+                  }`}
+                >
+                  <Layers size={13} className={modoPagoComision === 'mixto' ? 'text-[#86EFAC]' : 'text-zinc-400'} />
+                  <span>Dividir en Pago Mixto</span>
+                </button>
               </div>
 
               {/* Tasa BCV del día de pago */}
@@ -2027,55 +2153,192 @@ export const BalanceView: React.FC<Props> = ({
                 </span>
               </div>
 
-              {/* Selector de Método de Pago en Bolívares */}
-              <div>
-                <label className="block text-xs font-bold text-[#18181B] mb-1.5">
-                  Método de pago en Bolívares:
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setMetodoPagoComision('pago_movil')}
-                    className={`p-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      metodoPagoComision === 'pago_movil'
-                        ? 'bg-[#2C474E] text-white border-[#2C474E] shadow-xs'
-                        : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
-                    }`}
-                  >
-                    <Smartphone size={15} />
-                    <span>Pago Móvil</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMetodoPagoComision('efectivo_bs')}
-                    className={`p-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      metodoPagoComision === 'efectivo_bs'
-                        ? 'bg-[#2C474E] text-white border-[#2C474E] shadow-xs'
-                        : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
-                    }`}
-                  >
-                    <Banknote size={15} />
-                    <span>Efectivo</span>
-                  </button>
-                </div>
-              </div>
+              {modoPagoComision === 'unico' ? (
+                <>
+                  {/* Monto editable a liquidar en USD */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-bold text-[#18181B]">
+                        Monto a transferir en Dólares ($ USD):
+                      </label>
+                      {pagoModalData.comisionUSD > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setMontoUSDInput(String(pagoModalData.comisionUSD))}
+                          className="text-[11px] text-[#047857] hover:underline font-semibold cursor-pointer"
+                        >
+                          Sugerido: {formatUSD(pagoModalData.comisionUSD)}
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        step="any"
+                        value={montoUSDInput}
+                        onChange={(e) => setMontoUSDInput(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full p-2.5 text-sm font-mono font-bold border border-zinc-300 rounded-lg bg-white text-[#18181B] focus:ring-2 focus:ring-[#2C474E] focus:outline-none"
+                        autoFocus
+                      />
+                      <span className="absolute right-3 top-2.5 text-xs text-zinc-400 font-bold pointer-events-none">
+                        USD
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-zinc-400 mt-0.5 block">
+                      Podés liquidar el saldo exacto, un pago parcial o un monto anticipado/adelanto.
+                    </span>
+                  </div>
 
-              {/* Monto exacto a transferir en Bolívares */}
-              <div className="p-3.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl text-center">
-                <span className="text-xs font-bold text-[#065F46] block uppercase tracking-wider mb-0.5">
-                  Monto exacto a transferir en Bolívares:
-                </span>
-                <div className="text-2xl sm:text-3xl font-black font-mono text-[#166534] tabular-nums">
-                  {formatVES(
-                    Math.round(
-                      ((parseFloat(montoUSDInput) || 0) * (parseFloat(tasaPagoComision) || tasaActual || 100)) * 100
-                    ) / 100
-                  )}
+                  {/* Selector de Método de Pago en Bolívares */}
+                  <div>
+                    <label className="block text-xs font-bold text-[#18181B] mb-1.5">
+                      Método de pago en Bolívares:
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMetodoPagoComision('pago_movil')}
+                        className={`p-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          metodoPagoComision === 'pago_movil'
+                            ? 'bg-[#2C474E] text-white border-[#2C474E] shadow-xs'
+                            : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <Smartphone size={15} />
+                        <span>Pago Móvil</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMetodoPagoComision('efectivo_bs')}
+                        className={`p-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          metodoPagoComision === 'efectivo_bs'
+                            ? 'bg-[#2C474E] text-white border-[#2C474E] shadow-xs'
+                            : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <Banknote size={15} />
+                        <span>Efectivo</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Monto exacto a transferir en Bolívares */}
+                  <div className="p-3.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl text-center">
+                    <span className="text-xs font-bold text-[#065F46] block uppercase tracking-wider mb-0.5">
+                      Monto exacto a transferir en Bolívares:
+                    </span>
+                    <div className="text-2xl sm:text-3xl font-black font-mono text-[#166534] tabular-nums">
+                      {formatVES(
+                        Math.round(
+                          ((parseFloat(montoUSDInput) || 0) * (parseFloat(tasaPagoComision) || tasaActual || 100)) * 100
+                        ) / 100
+                      )}
+                    </div>
+                    <span className="text-[10px] text-[#059669] font-medium block mt-0.5">
+                      ({formatUSD(parseFloat(montoUSDInput) || 0)} × {formatNumber(parseFloat(tasaPagoComision) || tasaActual || 100)} Bs/$)
+                    </span>
+                  </div>
+                </>
+              ) : (
+                /* MODO PAGO MIXTO */
+                <div className="space-y-3 p-3.5 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#18181B] flex items-center gap-1.5">
+                      <Layers size={14} className="text-[#2C474E]" />
+                      <span>Distribución por Bolsillo</span>
+                    </label>
+                    <span className="text-[10px] text-zinc-500">
+                      Ingresá los montos a transferir
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {/* Pago Móvil (Bs) */}
+                    <div className="bg-white p-2.5 rounded-lg border border-zinc-200 shadow-2xs">
+                      <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
+                        <Smartphone size={13} className="text-[#1E3A3A] shrink-0" />
+                        <span className="truncate">Pago Móvil (Bs)</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400">
+                          Bs.
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={comisionPagoMovilBs}
+                          onChange={(e) => setComisionPagoMovilBs(limpiarInputDecimal(e.target.value))}
+                          placeholder="0.00"
+                          className="w-full pl-8 pr-2 py-1.5 text-xs sm:text-sm font-bold font-mono border border-zinc-200 rounded bg-[#FAFAFA] text-[#18181B] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2C474E] tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Efectivo (Bs) */}
+                    <div className="bg-white p-2.5 rounded-lg border border-zinc-200 shadow-2xs">
+                      <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
+                        <Banknote size={13} className="text-emerald-600 shrink-0" />
+                        <span className="truncate">Efectivo (Bs)</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400">
+                          Bs.
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={comisionEfectivoBs}
+                          onChange={(e) => setComisionEfectivoBs(limpiarInputDecimal(e.target.value))}
+                          placeholder="0.00"
+                          className="w-full pl-8 pr-2 py-1.5 text-xs sm:text-sm font-bold font-mono border border-zinc-200 rounded bg-[#FAFAFA] text-[#18181B] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2C474E] tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Divisas ($ USD) */}
+                    <div className="bg-white p-2.5 rounded-lg border border-zinc-200 shadow-2xs">
+                      <label className="block text-[11px] font-bold text-zinc-600 mb-1 flex items-center gap-1">
+                        <DollarSign size={13} className="text-amber-600 shrink-0" />
+                        <span className="truncate">Divisas ($ USD)</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400">
+                          $
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={comisionDivisasUSD}
+                          onChange={(e) => setComisionDivisasUSD(limpiarInputDecimal(e.target.value))}
+                          placeholder="0.00"
+                          className="w-full pl-6 pr-2 py-1.5 text-xs sm:text-sm font-bold font-mono border border-zinc-200 rounded bg-[#FAFAFA] text-[#18181B] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2C474E] tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Resumen en vivo: Total Combinado */}
+                  <div className="bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-bold text-zinc-600 uppercase tracking-wider block">
+                        Total Pago Combinado
+                      </span>
+                      <span className="text-[10px] text-zinc-400 font-medium">
+                        Tasa BCV: {formatNumber(tasaComisionNum)} Bs/$
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-base sm:text-lg font-black font-mono text-[#047857] tabular-nums">
+                        {formatUSD(totalComisionMixtoUSD)}
+                      </div>
+                      <div className="text-xs font-semibold text-zinc-500 tabular-nums">
+                        ≈ {formatVES(totalComisionMixtoBs)}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <span className="text-[10px] text-[#059669] font-medium block mt-0.5">
-                  ({formatUSD(parseFloat(montoUSDInput) || 0)} × {formatNumber(parseFloat(tasaPagoComision) || tasaActual || 100)} Bs/$)
-                </span>
-              </div>
+              )}
             </div>
 
             {/* Footer */}
@@ -2102,7 +2365,15 @@ export const BalanceView: React.FC<Props> = ({
                 ) : (
                   <>
                     <CheckCircle2 size={14} className="text-[#86EFAC]" />
-                    <span>Confirmar y Guardar Pago</span>
+                    <span>
+                      {modoPagoComision === 'mixto'
+                        ? totalComisionMixtoUSD > 0
+                          ? `Confirmar Pago Mixto (${formatUSD(totalComisionMixtoUSD)})`
+                          : 'Confirmar Pago Mixto'
+                        : (parseFloat(montoUSDInput) || 0) > 0
+                        ? `Confirmar Pago (${formatUSD(parseFloat(montoUSDInput) || 0)})`
+                        : 'Confirmar y Guardar Pago'}
+                    </span>
                   </>
                 )}
               </button>

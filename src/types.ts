@@ -66,6 +66,7 @@ export interface Movimiento {
   monto_original: number;
   tasa_aplicada: number;
   tasa?: number;
+  tasa_bcv?: number;
   monto_bs?: number;
   monto_usd?: number;
   puesto_id?: string | null;
