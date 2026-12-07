@@ -116,7 +116,7 @@ export interface LiquidacionSemanal {
   id?: string;
   puesto_id: string;
   semana_inicio: string; // YYYY-MM-DD (Lunes)
-  semana_fin: string;    // YYYY-MM-DD (Sábado)
+  semana_fin: string;    // YYYY-MM-DD (Domingo)
   total_ventas_usd?: number;
   comision_porcentaje?: number;
   monto_comision_usd?: number;

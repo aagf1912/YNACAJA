@@ -661,12 +661,12 @@ export async function generarYDescargarExcel(params: ExportExcelParams): Promise
   setCellColor(rowTotMet.getCell(4), COLOR_GREEN, true);
 
   // --------------------------------------------------------------------
-  // TABLA 5 (Solo Vista Semanal): RENDIMIENTO DIARIO (LUNES A SÁBADO)
+  // TABLA 5 (Solo Vista Semanal): RENDIMIENTO DIARIO (LUNES A DOMINGO)
   // --------------------------------------------------------------------
   if (modoPeriodo === 'semanal' && diasSemana.length > 0) {
     wsResumen.addRow([]);
 
-    const sec5Title = wsResumen.addRow(['RENDIMIENTO DIARIO (LUNES A SÁBADO)']);
+    const sec5Title = wsResumen.addRow(['RENDIMIENTO DIARIO (LUNES A DOMINGO)']);
     sec5Title.getCell(1).font = { name: 'Calibri', size: 11, bold: true, color: { argb: COLOR_HEADER_BG } };
 
     const hdrDiario = wsResumen.addRow([

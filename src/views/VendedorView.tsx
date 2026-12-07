@@ -24,7 +24,7 @@ import {
 import { Movimiento, PerfilUsuario } from '../types';
 import { formatNumber, formatUSD, formatVES, limpiarInputDecimal } from '../utils/format';
 import { getVenezuelaDate } from '../utils/parserLocal';
-import { getSemanaLunesSabado, shiftSemana } from '../utils/dateUtils';
+import { getSemanaLunesDomingo, shiftSemana } from '../utils/dateUtils';
 import { supabase } from '../services/supabase';
 import { obtenerTasaPorFecha } from '../services/bcvService';
 import { supabaseUrl, supabaseAnonKey, getAccessTokenFromStorage } from '../lib/supabase';
@@ -69,19 +69,12 @@ export const VendedorView: React.FC<Props> = ({
   const labelHoy = useMemo(() => formatDiaMes(fechaHoyVzla), [fechaHoyVzla]);
   const labelAyer = useMemo(() => formatDiaMes(fechaAyerVzla), [fechaAyerVzla]);
 
-  // Información de la semana a la que pertenece HOY (Lunes a Sábado + Domingo)
+  // Información de la semana a la que pertenece HOY (Lunes a Domingo)
   const infoSemanaHoy = useMemo(() => {
-    return getSemanaLunesSabado(fechaHoyVzla);
+    return getSemanaLunesDomingo(fechaHoyVzla);
   }, [fechaHoyVzla]);
 
-  const fechaDomingoSemanaHoy = useMemo(() => {
-    const [y, m, d] = infoSemanaHoy.semanaInicio.split('-').map(Number);
-    const dtDom = new Date(y, m - 1, d + 6, 12, 0, 0);
-    const yD = dtDom.getFullYear();
-    const mD = String(dtDom.getMonth() + 1).padStart(2, '0');
-    const dD = String(dtDom.getDate()).padStart(2, '0');
-    return `${yD}-${mD}-${dD}`;
-  }, [infoSemanaHoy.semanaInicio]);
+  const fechaDomingoSemanaHoy = infoSemanaHoy.semanaFin;
 
   // Selección de fecha en Cierre de Caja: 'hoy' o 'ayer' (plazo de 1 día)
   const [diaSeleccionado, setDiaSeleccionado] = useState<'hoy' | 'ayer'>('hoy');
@@ -533,17 +526,10 @@ export const VendedorView: React.FC<Props> = ({
   });
 
   const infoSemanaGanancias = useMemo(() => {
-    return getSemanaLunesSabado(semanaGananciasBase);
+    return getSemanaLunesDomingo(semanaGananciasBase);
   }, [semanaGananciasBase]);
 
-  const fechaDomingoSemanaGanancias = useMemo(() => {
-    const [y, m, d] = infoSemanaGanancias.semanaInicio.split('-').map(Number);
-    const dtDom = new Date(y, m - 1, d + 6, 12, 0, 0);
-    const yD = dtDom.getFullYear();
-    const mD = String(dtDom.getMonth() + 1).padStart(2, '0');
-    const dD = String(dtDom.getDate()).padStart(2, '0');
-    return `${yD}-${mD}-${dD}`;
-  }, [infoSemanaGanancias.semanaInicio]);
+  const fechaDomingoSemanaGanancias = infoSemanaGanancias.semanaFin;
 
   // Movimientos de pagos y adelantos de comisiones para la semana seleccionada en Mis Ganancias
   // Única fuente de verdad: public.movimientos
@@ -685,7 +671,7 @@ export const VendedorView: React.FC<Props> = ({
     return Math.max(0, Number((comisionSemanaUSD - yaPagadoSemanaUSD - tardanzasSemanaUSD).toFixed(2)));
   }, [comisionSemanaUSD, yaPagadoSemanaUSD, tardanzasSemanaUSD]);
 
-  // Día seleccionado en el gráfico interactivo de Mis Ganancias (0 a 5)
+  // Día seleccionado en el gráfico interactivo de Mis Ganancias (0 a 6)
   const [diaGananciasIndex, setDiaGananciasIndex] = useState<number>(0);
 
   const diaDetalleTrading = datos6DiasGanancias[diaGananciasIndex] || datos6DiasGanancias[0];
@@ -714,9 +700,10 @@ export const VendedorView: React.FC<Props> = ({
 
     // Eje Y basado exclusivamente en la ganancia del vendedor
     const maxVal = Math.max(...datos6DiasGanancias.map((d) => d.comisionUSD), 5) * 1.15;
+    const stepDivisor = Math.max(1, datos6DiasGanancias.length - 1);
 
     const points = datos6DiasGanancias.map((d, i) => {
-      const x = padL + i * (plotW / 5);
+      const x = padL + i * (plotW / stepDivisor);
       const y = padT + (1 - d.comisionUSD / maxVal) * plotH;
       return { x, y, val: d.comisionUSD, dia: d.diaCorto };
     });
@@ -726,7 +713,7 @@ export const VendedorView: React.FC<Props> = ({
     }, '');
 
     const baseY = padT + plotH;
-    const areaPath = `${linePath} L ${points[5].x},${baseY} L ${points[0].x},${baseY} Z`;
+    const areaPath = `${linePath} L ${points[points.length - 1].x},${baseY} L ${points[0].x},${baseY} Z`;
 
     return {
       W,
@@ -1165,7 +1152,7 @@ export const VendedorView: React.FC<Props> = ({
                 <div className="text-xs text-zinc-300 mt-1 flex items-center gap-2">
                   <span>{infoSemanaGanancias.rangoTexto}</span>
                   <span className="text-zinc-500">•</span>
-                  <span>Lun - Sáb</span>
+                  <span>Lun - Dom</span>
                 </div>
               </div>
 
@@ -1288,7 +1275,7 @@ export const VendedorView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* SELECTOR DE SEMANAS DE LUNES A SÁBADO */}
+          {/* SELECTOR DE SEMANAS DE LUNES A DOMINGO */}
           <div className="bg-white border border-[#E4E4E7] rounded-xl p-3 sm:p-4 shadow-xs">
             <div className="flex items-center justify-between">
               <button
@@ -1305,7 +1292,7 @@ export const VendedorView: React.FC<Props> = ({
                   &lt; {infoSemanaGanancias.rangoTexto} &gt;
                 </span>
                 <span className="text-[10px] text-zinc-500">
-                  Lunes a Sábado (6 días laborables)
+                  Lunes a Domingo (7 días completos)
                 </span>
               </div>
 
@@ -1498,10 +1485,10 @@ export const VendedorView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* LISTA DETALLADA DE GANANCIAS POR DÍA (Lunes a Sábado - Solo Lectura) */}
+          {/* LISTA DETALLADA DE GANANCIAS POR DÍA (Lunes a Domingo - Solo Lectura) */}
           <div className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden shadow-xs divide-y divide-[#E4E4E7]">
             <div className="bg-[#FAFAFA] px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#52525B]">
-              <span>Ganancias Diarias (Lun - Sáb)</span>
+              <span>Ganancias Diarias (Lun - Dom)</span>
               <span>Ganancia ($)</span>
             </div>
 

@@ -7,20 +7,23 @@ export interface DiaSemanaInfo {
   dateObj: Date;
 }
 
-export interface InfoSemanaLunesSabado {
+export interface InfoSemanaLunesDomingo {
   lunes: Date;
-  sabado: Date;
+  domingo: Date;
   semanaInicio: string; // YYYY-MM-DD (Lunes)
-  semanaFin: string; // YYYY-MM-DD (Sábado)
+  semanaFin: string; // YYYY-MM-DD (Domingo)
   dias: DiaSemanaInfo[];
-  rangoTexto: string; // e.g. "Lun 23 Nov - Sáb 28 Nov 2026"
+  rangoTexto: string; // e.g. "Lun 30 Nov - Dom 6 Dic 2026"
 }
 
+export type InfoSemanaLunesSabado = InfoSemanaLunesDomingo;
+
 /**
- * Calcula la semana comercial estrictamente de Lunes a Sábado.
- * Si la fecha base cae en domingo, se asocia al lunes precedente (cierre de la semana laborada).
+ * Calcula la semana comercial completa de Lunes a Domingo (7 días).
+ * Si la fecha base cae en domingo (getDay() === 0), se asocia al lunes precedente
+ * para que pertenezca a la semana que arrancó el lunes anterior.
  */
-export function getSemanaLunesSabado(fechaBase?: Date | string): InfoSemanaLunesSabado {
+export function getSemanaLunesDomingo(fechaBase?: Date | string): InfoSemanaLunesDomingo {
   let d: Date;
   if (!fechaBase) {
     const vzla = getVenezuelaDate();
@@ -41,11 +44,11 @@ export function getSemanaLunesSabado(fechaBase?: Date | string): InfoSemanaLunes
   lunesDate.setDate(d.getDate() + diffToMonday);
   lunesDate.setHours(0, 0, 0, 0);
 
-  const nombresDias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-  const diasCortos = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const nombresDias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  const diasCortos = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
   const dias: DiaSemanaInfo[] = [];
 
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const cur = new Date(lunesDate);
     cur.setDate(lunesDate.getDate() + i);
     const yyyy = cur.getFullYear();
@@ -59,8 +62,8 @@ export function getSemanaLunesSabado(fechaBase?: Date | string): InfoSemanaLunes
     });
   }
 
-  const sabadoDate = new Date(dias[5].dateObj);
-  sabadoDate.setHours(23, 59, 59, 999);
+  const domingoDate = new Date(dias[6].dateObj);
+  domingoDate.setHours(23, 59, 59, 999);
 
   const formatCorta = (date: Date) => {
     const diaNum = date.getDate();
@@ -68,17 +71,19 @@ export function getSemanaLunesSabado(fechaBase?: Date | string): InfoSemanaLunes
     return `${diaNum} ${mes.charAt(0).toUpperCase() + mes.slice(1)}`;
   };
 
-  const rangoTexto = `Lun ${formatCorta(lunesDate)} - Sáb ${formatCorta(sabadoDate)} ${sabadoDate.getFullYear()}`;
+  const rangoTexto = `Lun ${formatCorta(lunesDate)} - Dom ${formatCorta(domingoDate)} ${domingoDate.getFullYear()}`;
 
   return {
     lunes: lunesDate,
-    sabado: sabadoDate,
+    domingo: domingoDate,
     semanaInicio: dias[0].fechaStr,
-    semanaFin: dias[5].fechaStr,
+    semanaFin: dias[6].fechaStr,
     dias,
     rangoTexto,
   };
 }
+
+export const getSemanaLunesSabado = getSemanaLunesDomingo;
 
 /**
  * Desplaza una fecha en semanas (+1, -1, etc.)

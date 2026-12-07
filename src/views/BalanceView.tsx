@@ -40,7 +40,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Movimiento, Puesto, CATEGORIAS_GASTO, NaturalezaMovimiento, CategoriaMovimiento, SaldosInicialesCaja, TransferenciaCaja, normalizarCategoriaGasto } from '../types';
 import { calcularMontos, formatNumber, formatPorcentaje, formatUSD, formatVES, limpiarInputDecimal } from '../utils/format';
 import { BadgeNaturaleza } from '../components/BadgeNaturaleza';
-import { getSemanaLunesSabado, shiftSemana } from '../utils/dateUtils';
+import { getSemanaLunesDomingo, shiftSemana } from '../utils/dateUtils';
 import { getVenezuelaDate } from '../utils/parserLocal';
 import { insertMovimientos } from '../services/supabase';
 import { obtenerTasaPorFecha } from '../services/bcvService';
@@ -319,24 +319,17 @@ export const BalanceView: React.FC<Props> = ({
   const [fechaSemana, setFechaSemana] = useState<Date>(() => new Date());
   const [liquidandoPuestoId, setLiquidandoPuestoId] = useState<string | null>(null);
 
-  // Calcula lunes a sábado de la semana seleccionada (estricto 6 días)
+  // Calcula lunes a domingo de la semana seleccionada (7 días completos)
   const infoSemana = useMemo(() => {
-    return getSemanaLunesSabado(fechaSemana);
+    return getSemanaLunesDomingo(fechaSemana);
   }, [fechaSemana]);
 
   const { dias: diasSemana, rangoTexto } = infoSemana;
 
-  // Domingo de la semana seleccionada (para incluir pagos/adelantos de comisiones hechos en domingo)
-  const fechaDomingoSemana = useMemo(() => {
-    const [y, m, d] = infoSemana.semanaInicio.split('-').map(Number);
-    const dtDom = new Date(y, m - 1, d + 6, 12, 0, 0);
-    const yD = dtDom.getFullYear();
-    const mD = String(dtDom.getMonth() + 1).padStart(2, '0');
-    const dD = String(dtDom.getDate()).padStart(2, '0');
-    return `${yD}-${mD}-${dD}`;
-  }, [infoSemana.semanaInicio]);
+  // Domingo de la semana seleccionada (cierre de semana: infoSemana.semanaFin)
+  const fechaDomingoSemana = infoSemana.semanaFin;
 
-  // Todos los movimientos dentro de la semana (Lunes a Sábado)
+  // Todos los movimientos dentro de la semana (Lunes a Domingo)
   const movimientosSemana = useMemo(() => {
     const base = movimientosHistoricos.length > 0 ? movimientosHistoricos : movimientos;
     return base.filter(
@@ -2070,7 +2063,7 @@ export const BalanceView: React.FC<Props> = ({
                     {pagoModalData.yaPagadoUSD > 0 ? 'Pagar Saldo / Adelanto de Comisión' : 'Pagar Comisión Semanal'}
                   </h3>
                   <p className="text-[11px] text-zinc-300">
-                    {pagoModalData.puestoNombre} • {rangoTexto} (Lun - Sáb)
+                    {pagoModalData.puestoNombre} • {rangoTexto} (Lun - Dom)
                   </p>
                 </div>
               </div>
