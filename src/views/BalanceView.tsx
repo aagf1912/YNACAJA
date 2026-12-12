@@ -779,8 +779,10 @@ export const BalanceView: React.FC<Props> = ({
       // Pagos de comisión, adelantos y descuentos por tardanza registrados exclusivamente en public.movimientos
       const movsComPuesto = movimientosComisionSemana.filter((m) => m.puesto_id === p.id);
 
-      let yaPagadoUsd = 0;
-      let yaPagadoBs = 0;
+      let adelantosUsd = 0;
+      let adelantosBs = 0;
+      let liquidadoUsd = 0;
+      let liquidadoBs = 0;
       let tardanzasUsd = 0;
       let tardanzasBs = 0;
 
@@ -790,18 +792,38 @@ export const BalanceView: React.FC<Props> = ({
           tardanzasUsd += monto_usd;
           tardanzasBs += monto_bs;
         } else {
-          yaPagadoUsd += monto_usd;
-          yaPagadoBs += monto_bs;
+          const descLower = (m.descripcion || '').toLowerCase();
+          if (descLower.includes('liquidación') || descLower.includes('liquidacion')) {
+            liquidadoUsd += monto_usd;
+            liquidadoBs += monto_bs;
+          } else {
+            adelantosUsd += monto_usd;
+            adelantosBs += monto_bs;
+          }
         }
       }
-      yaPagadoUsd = Math.round(yaPagadoUsd * 100) / 100;
-      yaPagadoBs = Math.round(yaPagadoBs * 100) / 100;
+      adelantosUsd = Math.round(adelantosUsd * 100) / 100;
+      adelantosBs = Math.round(adelantosBs * 100) / 100;
+      liquidadoUsd = Math.round(liquidadoUsd * 100) / 100;
+      liquidadoBs = Math.round(liquidadoBs * 100) / 100;
       tardanzasUsd = Math.round(tardanzasUsd * 100) / 100;
       tardanzasBs = Math.round(tardanzasBs * 100) / 100;
 
+      const yaPagadoUsd = Math.round((adelantosUsd + liquidadoUsd) * 100) / 100;
+      const yaPagadoBs = Math.round((adelantosBs + liquidadoBs) * 100) / 100;
+
+      const netoAntesLiquidar = Math.max(
+        0,
+        Number((comisionUSD - tardanzasUsd - adelantosUsd).toFixed(2))
+      );
+      const redondeoUsd =
+        liquidadoUsd > netoAntesLiquidar
+          ? Math.round((liquidadoUsd - netoAntesLiquidar) * 100) / 100
+          : 0;
+
       const pendienteUsd = Math.max(
         0,
-        Number((comisionUSD - yaPagadoUsd - tardanzasUsd).toFixed(2))
+        Number((comisionUSD - tardanzasUsd - adelantosUsd - liquidadoUsd).toFixed(2))
       );
 
       return {
@@ -813,6 +835,11 @@ export const BalanceView: React.FC<Props> = ({
         totalBs,
         comisionUSD,
         netoUSD,
+        adelantosUsd,
+        adelantosBs,
+        liquidadoUsd,
+        liquidadoBs,
+        redondeoUsd,
         yaPagadoUsd,
         yaPagadoBs,
         tardanzasUsd,
@@ -842,6 +869,11 @@ export const BalanceView: React.FC<Props> = ({
         totalBs: totalSinPuestoBs,
         comisionUSD: 0,
         netoUSD: totalSinPuestoUSD,
+        adelantosUsd: 0,
+        adelantosBs: 0,
+        liquidadoUsd: 0,
+        liquidadoBs: 0,
+        redondeoUsd: 0,
         yaPagadoUsd: 0,
         yaPagadoBs: 0,
         tardanzasUsd: 0,
@@ -853,6 +885,9 @@ export const BalanceView: React.FC<Props> = ({
     const totalVentas = items.reduce((acc, i) => acc + i.totalUSD, 0);
     const totalComision = items.reduce((acc, i) => acc + i.comisionUSD, 0);
     const totalNeto = items.reduce((acc, i) => acc + i.netoUSD, 0);
+    const totalAdelantos = items.reduce((acc, i) => acc + i.adelantosUsd, 0);
+    const totalLiquidado = items.reduce((acc, i) => acc + i.liquidadoUsd, 0);
+    const totalRedondeo = items.reduce((acc, i) => acc + i.redondeoUsd, 0);
     const totalYaPagado = items.reduce((acc, i) => acc + i.yaPagadoUsd, 0);
     const totalTardanzas = items.reduce((acc, i) => acc + i.tardanzasUsd, 0);
     const totalPendiente = items.reduce((acc, i) => acc + i.pendienteUsd, 0);
@@ -862,6 +897,9 @@ export const BalanceView: React.FC<Props> = ({
       totalVentas,
       totalComision,
       totalNeto,
+      totalAdelantos,
+      totalLiquidado,
+      totalRedondeo,
       totalYaPagado,
       totalTardanzas,
       totalPendiente,
@@ -1553,9 +1591,19 @@ export const BalanceView: React.FC<Props> = ({
                     <span className="block text-xs font-bold text-[#047857] tabular-nums mt-0.5">
                       ({formatUSD(p.comisionUSD)})
                     </span>
-                    {p.yaPagadoUsd > 0 && (
+                    {p.adelantosUsd > 0 && (
                       <span className="block text-[9px] text-[#166534] font-semibold tabular-nums leading-tight mt-0.5">
-                        Adelantos: -{formatUSD(p.yaPagadoUsd)}
+                        Adelantos: -{formatUSD(p.adelantosUsd)}
+                      </span>
+                    )}
+                    {p.liquidadoUsd > 0 && (
+                      <span className="block text-[9px] text-emerald-700 font-semibold tabular-nums leading-tight mt-0.5">
+                        Pagado: -{formatUSD(p.liquidadoUsd)}
+                        {p.redondeoUsd > 0 && (
+                          <span className="text-[#047857] font-bold">
+                            {` (+${formatUSD(p.redondeoUsd)} redondeo)`}
+                          </span>
+                        )}
                       </span>
                     )}
                     {p.tardanzasUsd > 0 && (
@@ -1597,9 +1645,19 @@ export const BalanceView: React.FC<Props> = ({
                     <span className="block text-xs font-bold text-[#047857] tabular-nums mt-0.5">
                       ({formatUSD(resumenPorPuesto.totalComision)})
                     </span>
-                    {resumenPorPuesto.totalYaPagado > 0 && (
+                    {resumenPorPuesto.totalAdelantos > 0 && (
                       <span className="block text-[9px] text-[#166534] font-semibold tabular-nums leading-tight mt-0.5">
-                        Adelantos: -{formatUSD(resumenPorPuesto.totalYaPagado)}
+                        Adelantos: -{formatUSD(resumenPorPuesto.totalAdelantos)}
+                      </span>
+                    )}
+                    {resumenPorPuesto.totalLiquidado > 0 && (
+                      <span className="block text-[9px] text-emerald-700 font-semibold tabular-nums leading-tight mt-0.5">
+                        Pagado: -{formatUSD(resumenPorPuesto.totalLiquidado)}
+                        {resumenPorPuesto.totalRedondeo > 0 && (
+                          <span className="text-[#047857] font-bold">
+                            {` (+${formatUSD(resumenPorPuesto.totalRedondeo)} redondeo)`}
+                          </span>
+                        )}
                       </span>
                     )}
                     {resumenPorPuesto.totalTardanzas > 0 && (

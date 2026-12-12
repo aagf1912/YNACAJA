@@ -539,10 +539,22 @@ export const VendedorView: React.FC<Props> = ({
     );
   }, [adelantosMovimientos, infoSemanaGanancias.semanaInicio, fechaDomingoSemanaGanancias]);
 
-  // Sumatoria de montos pagados (adelantos/pagos) y descuentos por tardanza en la semana seleccionada
-  const { yaPagadoSemanaUSD, yaPagadoSemanaBs, tardanzasSemanaUSD, tardanzasSemanaBs, tasaCobroPromedio } = useMemo(() => {
-    let sumUSD = 0;
-    let sumBs = 0;
+  // Sumatoria de adelantos, liquidaciones pagadas y descuentos por tardanza en la semana seleccionada
+  const {
+    adelantosSemanaUSD,
+    adelantosSemanaBs,
+    liquidadoSemanaUSD,
+    liquidadoSemanaBs,
+    yaPagadoSemanaUSD,
+    yaPagadoSemanaBs,
+    tardanzasSemanaUSD,
+    tardanzasSemanaBs,
+    tasaCobroPromedio,
+  } = useMemo(() => {
+    let sumAdelUSD = 0;
+    let sumAdelBs = 0;
+    let sumLiqUSD = 0;
+    let sumLiqBs = 0;
     let sumTardUSD = 0;
     let sumTardBs = 0;
     const tasaActual = tasaEfectiva > 0 ? tasaEfectiva : (tasaDia > 0 ? tasaDia : 1);
@@ -565,18 +577,32 @@ export const VendedorView: React.FC<Props> = ({
         sumTardUSD += mUSD;
         sumTardBs += mBs;
       } else {
-        sumUSD += mUSD;
-        sumBs += mBs;
+        const descLower = (m.descripcion || '').toLowerCase();
+        if (descLower.includes('liquidación') || descLower.includes('liquidacion')) {
+          sumLiqUSD += mUSD;
+          sumLiqBs += mBs;
+        } else {
+          sumAdelUSD += mUSD;
+          sumAdelBs += mBs;
+        }
       }
     }
 
-    sumUSD = Math.round(sumUSD * 100) / 100;
-    sumBs = Math.round(sumBs * 100) / 100;
+    sumAdelUSD = Math.round(sumAdelUSD * 100) / 100;
+    sumAdelBs = Math.round(sumAdelBs * 100) / 100;
+    sumLiqUSD = Math.round(sumLiqUSD * 100) / 100;
+    sumLiqBs = Math.round(sumLiqBs * 100) / 100;
+    const sumUSD = Math.round((sumAdelUSD + sumLiqUSD) * 100) / 100;
+    const sumBs = Math.round((sumAdelBs + sumLiqBs) * 100) / 100;
     sumTardUSD = Math.round(sumTardUSD * 100) / 100;
     sumTardBs = Math.round(sumTardBs * 100) / 100;
     const tasaProm = sumUSD > 0 && sumBs > 0 ? Math.round((sumBs / sumUSD) * 100) / 100 : 0;
 
     return {
+      adelantosSemanaUSD: sumAdelUSD,
+      adelantosSemanaBs: sumAdelBs,
+      liquidadoSemanaUSD: sumLiqUSD,
+      liquidadoSemanaBs: sumLiqBs,
       yaPagadoSemanaUSD: sumUSD,
       yaPagadoSemanaBs: sumBs,
       tardanzasSemanaUSD: sumTardUSD,
@@ -666,10 +692,21 @@ export const VendedorView: React.FC<Props> = ({
     return metodo;
   };
 
-  // Saldo neto pendiente por cobrar en la semana (Comisión Bruta - Adelantos - Descuentos por Tardanza)
+  // Saldo neto pendiente por cobrar en la semana (Comisión Bruta - Tardanzas - Adelantos - Liquidación)
   const pendienteSemanaUSD = useMemo(() => {
     return Math.max(0, Number((comisionSemanaUSD - yaPagadoSemanaUSD - tardanzasSemanaUSD).toFixed(2)));
   }, [comisionSemanaUSD, yaPagadoSemanaUSD, tardanzasSemanaUSD]);
+
+  // Bono por redondeo hacia arriba en la liquidación (si el admin pagó más que el neto antes de liquidar)
+  const redondeoSemanaUSD = useMemo(() => {
+    const netoAntesLiquidar = Math.max(
+      0,
+      Number((comisionSemanaUSD - tardanzasSemanaUSD - adelantosSemanaUSD).toFixed(2))
+    );
+    return liquidadoSemanaUSD > netoAntesLiquidar
+      ? Math.round((liquidadoSemanaUSD - netoAntesLiquidar) * 100) / 100
+      : 0;
+  }, [comisionSemanaUSD, tardanzasSemanaUSD, adelantosSemanaUSD, liquidadoSemanaUSD]);
 
   // Día seleccionado en el gráfico interactivo de Mis Ganancias (0 a 6)
   const [diaGananciasIndex, setDiaGananciasIndex] = useState<number>(0);
@@ -1157,10 +1194,19 @@ export const VendedorView: React.FC<Props> = ({
               </div>
 
               <div className="sm:text-right flex flex-col items-start sm:items-end gap-1.5">
-                {yaPagadoSemanaUSD > 0 && (
+                {adelantosSemanaUSD > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-white/10 text-[#86EFAC] border border-white/20 shadow-xs">
+                    <CheckCircle2 size={13} />
+                    <span>Adelantos recibidos: -{formatUSD(adelantosSemanaUSD)} ({formatVES(adelantosSemanaBs)})</span>
+                  </span>
+                )}
+                {liquidadoSemanaUSD > 0 && (
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#166534] text-white border border-[#22c55e] shadow-xs">
                     <CheckCircle2 size={13} />
-                    <span>Adelantos: -{formatUSD(yaPagadoSemanaUSD)} ({formatVES(yaPagadoSemanaBs)})</span>
+                    <span>
+                      Liquidación pagada: -{formatUSD(liquidadoSemanaUSD)} ({formatVES(liquidadoSemanaBs)})
+                      {redondeoSemanaUSD > 0 && ` (+${formatUSD(redondeoSemanaUSD)} redondeo)`}
+                    </span>
                   </span>
                 )}
                 {tardanzasSemanaUSD > 0 && (
