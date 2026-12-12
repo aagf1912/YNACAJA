@@ -435,14 +435,15 @@ export const BalanceView: React.FC<Props> = ({
     }
 
     const bonoRedondeo =
-      comisionUSD > 0
-        ? Math.max(0, Math.round((montoUSDNum - comisionUSD) * 100) / 100)
+      comisionUSD > 0 && montoUSDNum > comisionUSD
+        ? Number((montoUSDNum - comisionUSD).toFixed(2))
         : 0;
-    const sufijoRedondeo = bonoRedondeo > 0 ? ` (Redondeo +${formatUSD(bonoRedondeo)})` : '';
+    const montoBaseUSD = bonoRedondeo > 0 ? comisionUSD : montoUSDNum;
     const esPagoTotal = comisionUSD > 0 && montoUSDNum >= comisionUSD - 0.01;
     const descBase = esPagoTotal
       ? `Liquidación Comisión ${puestoNombre} (${infoSemana.rangoTexto})`
       : `Adelanto Comisión ${puestoNombre}`;
+    const descBono = `Bono Redondeo ${puestoNombre} (${infoSemana.rangoTexto})`;
 
     // FLUJO PAGO MIXTO
     if (modoPagoComision === 'mixto') {
@@ -470,74 +471,137 @@ export const BalanceView: React.FC<Props> = ({
         return;
       }
 
-      const descPago = `${descBase} (Pago Mixto)${sufijoRedondeo}`;
-
+      const descPagoMixto = `${descBase} (Pago Mixto)`;
       const movsParaInsertar: any[] = [];
 
+      const bolsillos: Array<{
+        metodo: 'pago_movil' | 'efectivo_bs' | 'divisa';
+        moneda: 'VES' | 'USD';
+        orig: number;
+        usd: number;
+      }> = [];
+
       if (numPagoMovil > 0) {
-        const mBs = Math.round(numPagoMovil * 100) / 100;
-        const mUsd = Math.round((numPagoMovil / tasaNum) * 100) / 100;
-        movsParaInsertar.push({
-          fecha: fechaPago,
-          descripcion: descPago,
-          tipo: 'gasto',
-          naturaleza: 'Negocio',
-          categoria: 'Sueldos / Comisiones',
-          metodo_pago: 'pago_movil',
-          moneda_original: 'VES',
+        bolsillos.push({
+          metodo: 'pago_movil',
           moneda: 'VES',
-          monto_original: mBs,
-          tasa_aplicada: tasaNum,
-          tasa: tasaNum,
-          tasa_bcv: tasaNum,
-          monto_bs: mBs,
-          monto_usd: mUsd,
-          puesto_id: puestoId,
+          orig: Math.round(numPagoMovil * 100) / 100,
+          usd: numPagoMovil / tasaNum,
         });
       }
-
       if (numEfectivo > 0) {
-        const mBs = Math.round(numEfectivo * 100) / 100;
-        const mUsd = Math.round((numEfectivo / tasaNum) * 100) / 100;
-        movsParaInsertar.push({
-          fecha: fechaPago,
-          descripcion: descPago,
-          tipo: 'gasto',
-          naturaleza: 'Negocio',
-          categoria: 'Sueldos / Comisiones',
-          metodo_pago: 'efectivo_bs',
-          moneda_original: 'VES',
+        bolsillos.push({
+          metodo: 'efectivo_bs',
           moneda: 'VES',
-          monto_original: mBs,
-          tasa_aplicada: tasaNum,
-          tasa: tasaNum,
-          tasa_bcv: tasaNum,
-          monto_bs: mBs,
-          monto_usd: mUsd,
-          puesto_id: puestoId,
+          orig: Math.round(numEfectivo * 100) / 100,
+          usd: numEfectivo / tasaNum,
+        });
+      }
+      if (numDivisas > 0) {
+        bolsillos.push({
+          metodo: 'divisa',
+          moneda: 'USD',
+          orig: Math.round(numDivisas * 100) / 100,
+          usd: numDivisas,
         });
       }
 
-      if (numDivisas > 0) {
-        const mUsd = Math.round(numDivisas * 100) / 100;
-        const mBs = Math.round(numDivisas * tasaNum * 100) / 100;
-        movsParaInsertar.push({
-          fecha: fechaPago,
-          descripcion: descPago,
-          tipo: 'gasto',
-          naturaleza: 'Negocio',
-          categoria: 'Sueldos / Comisiones',
-          metodo_pago: 'divisa',
-          moneda_original: 'USD',
-          moneda: 'USD',
-          monto_original: mUsd,
-          tasa_aplicada: tasaNum,
-          tasa: tasaNum,
-          tasa_bcv: tasaNum,
-          monto_bs: mBs,
-          monto_usd: mUsd,
-          puesto_id: puestoId,
-        });
+      let restanteBaseUSD = bonoRedondeo > 0 ? comisionUSD : Infinity;
+
+      for (const b of bolsillos) {
+        if (restanteBaseUSD <= 0.005) {
+          // Todo este bolsillo corresponde al Bono Redondeo
+          const mBs = b.moneda === 'VES' ? b.orig : Math.round(b.orig * tasaNum * 100) / 100;
+          const mUsd = b.moneda === 'USD' ? b.orig : Math.round((b.orig / tasaNum) * 100) / 100;
+          movsParaInsertar.push({
+            fecha: fechaPago,
+            descripcion: descBono,
+            tipo: 'gasto',
+            naturaleza: 'Negocio',
+            categoria: 'Sueldos / Comisiones',
+            metodo_pago: b.metodo,
+            moneda_original: b.moneda,
+            moneda: b.moneda,
+            monto_original: b.orig,
+            tasa_aplicada: tasaNum,
+            tasa: tasaNum,
+            tasa_bcv: tasaNum,
+            monto_bs: mBs,
+            monto_usd: mUsd,
+            puesto_id: puestoId,
+          });
+        } else if (b.usd <= restanteBaseUSD + 0.005) {
+          // Todo este bolsillo se aplica al pago base
+          const mBs = b.moneda === 'VES' ? b.orig : Math.round(b.orig * tasaNum * 100) / 100;
+          const mUsd = b.moneda === 'USD' ? b.orig : Math.round((b.orig / tasaNum) * 100) / 100;
+          movsParaInsertar.push({
+            fecha: fechaPago,
+            descripcion: descPagoMixto,
+            tipo: 'gasto',
+            naturaleza: 'Negocio',
+            categoria: 'Sueldos / Comisiones',
+            metodo_pago: b.metodo,
+            moneda_original: b.moneda,
+            moneda: b.moneda,
+            monto_original: b.orig,
+            tasa_aplicada: tasaNum,
+            tasa: tasaNum,
+            tasa_bcv: tasaNum,
+            monto_bs: mBs,
+            monto_usd: mUsd,
+            puesto_id: puestoId,
+          });
+          restanteBaseUSD = Math.max(0, restanteBaseUSD - b.usd);
+        } else {
+          // Este bolsillo cubre lo que falta del pago base y el sobrante va a Bono Redondeo
+          const baseUsd = Math.round(restanteBaseUSD * 100) / 100;
+          const baseBs = Math.round(baseUsd * tasaNum * 100) / 100;
+          const baseOrig = b.moneda === 'USD' ? baseUsd : baseBs;
+
+          movsParaInsertar.push({
+            fecha: fechaPago,
+            descripcion: descPagoMixto,
+            tipo: 'gasto',
+            naturaleza: 'Negocio',
+            categoria: 'Sueldos / Comisiones',
+            metodo_pago: b.metodo,
+            moneda_original: b.moneda,
+            moneda: b.moneda,
+            monto_original: baseOrig,
+            tasa_aplicada: tasaNum,
+            tasa: tasaNum,
+            tasa_bcv: tasaNum,
+            monto_bs: baseBs,
+            monto_usd: baseUsd,
+            puesto_id: puestoId,
+          });
+
+          const bonoOrig = Math.round((b.orig - baseOrig) * 100) / 100;
+          const bonoBs = b.moneda === 'VES' ? bonoOrig : Math.round(bonoOrig * tasaNum * 100) / 100;
+          const bonoUsd = b.moneda === 'USD' ? bonoOrig : Math.round((bonoOrig / tasaNum) * 100) / 100;
+
+          if (bonoOrig > 0) {
+            movsParaInsertar.push({
+              fecha: fechaPago,
+              descripcion: descBono,
+              tipo: 'gasto',
+              naturaleza: 'Negocio',
+              categoria: 'Sueldos / Comisiones',
+              metodo_pago: b.metodo,
+              moneda_original: b.moneda,
+              moneda: b.moneda,
+              monto_original: bonoOrig,
+              tasa_aplicada: tasaNum,
+              tasa: tasaNum,
+              tasa_bcv: tasaNum,
+              monto_bs: bonoBs,
+              monto_usd: bonoUsd,
+              puesto_id: puestoId,
+            });
+          }
+
+          restanteBaseUSD = 0;
+        }
       }
 
       setLiquidandoPuestoId(puestoId);
@@ -561,31 +625,52 @@ export const BalanceView: React.FC<Props> = ({
       return;
     }
 
-    // FLUJO PAGO ÚNICO (Existente)
-    const montoBsCalculado = Math.round(montoUSDNum * tasaNum * 100) / 100;
-    const descPago = `${descBase}${sufijoRedondeo}`;
+    // FLUJO PAGO ÚNICO (Separando pago base y Bono Redondeo si aplica)
+    const montoBaseBsCalculado = Math.round(montoBaseUSD * tasaNum * 100) / 100;
+    const movsUnico: any[] = [
+      {
+        fecha: fechaPago,
+        descripcion: descBase,
+        tipo: 'gasto',
+        naturaleza: 'Negocio',
+        categoria: 'Sueldos / Comisiones',
+        metodo_pago: metodoPagoComision,
+        moneda_original: 'VES',
+        moneda: 'VES',
+        monto_original: montoBaseBsCalculado,
+        tasa_aplicada: tasaNum,
+        tasa: tasaNum,
+        tasa_bcv: tasaNum,
+        monto_bs: montoBaseBsCalculado,
+        monto_usd: montoBaseUSD,
+        puesto_id: puestoId,
+      },
+    ];
+
+    if (bonoRedondeo > 0) {
+      const bonoBsCalculado = Math.round(bonoRedondeo * tasaNum * 100) / 100;
+      movsUnico.push({
+        fecha: fechaPago,
+        descripcion: descBono,
+        tipo: 'gasto',
+        naturaleza: 'Negocio',
+        categoria: 'Sueldos / Comisiones',
+        metodo_pago: metodoPagoComision,
+        moneda_original: 'VES',
+        moneda: 'VES',
+        monto_original: bonoBsCalculado,
+        tasa_aplicada: tasaNum,
+        tasa: tasaNum,
+        tasa_bcv: tasaNum,
+        monto_bs: bonoBsCalculado,
+        monto_usd: bonoRedondeo,
+        puesto_id: puestoId,
+      });
+    }
 
     setLiquidandoPuestoId(puestoId);
     try {
-      await insertMovimientos([
-        {
-          fecha: fechaPago,
-          descripcion: descPago,
-          tipo: 'gasto',
-          naturaleza: 'Negocio',
-          categoria: 'Sueldos / Comisiones',
-          metodo_pago: metodoPagoComision,
-          moneda_original: 'VES',
-          moneda: 'VES',
-          monto_original: montoBsCalculado,
-          tasa_aplicada: tasaNum,
-          tasa: tasaNum,
-          tasa_bcv: tasaNum,
-          monto_bs: montoBsCalculado,
-          monto_usd: montoUSDNum,
-          puesto_id: puestoId,
-        },
-      ]);
+      await insertMovimientos(movsUnico);
 
       // Cerrar modal
       setPagoModalData(null);
@@ -783,6 +868,8 @@ export const BalanceView: React.FC<Props> = ({
       let adelantosBs = 0;
       let liquidadoUsd = 0;
       let liquidadoBs = 0;
+      let bonoRedondeoMovUsd = 0;
+      let bonoRedondeoMovBs = 0;
       let tardanzasUsd = 0;
       let tardanzasBs = 0;
 
@@ -793,7 +880,11 @@ export const BalanceView: React.FC<Props> = ({
           tardanzasBs += monto_bs;
         } else {
           const descLower = (m.descripcion || '').toLowerCase();
-          if (descLower.includes('liquidación') || descLower.includes('liquidacion')) {
+          if (descLower.includes('bono redondeo')) {
+            // Bono / regalo por redondeo: NO se descuenta de las comisiones del vendedor
+            bonoRedondeoMovUsd += monto_usd;
+            bonoRedondeoMovBs += monto_bs;
+          } else if (descLower.includes('liquidación') || descLower.includes('liquidacion')) {
             liquidadoUsd += monto_usd;
             liquidadoBs += monto_bs;
           } else {
@@ -806,6 +897,8 @@ export const BalanceView: React.FC<Props> = ({
       adelantosBs = Math.round(adelantosBs * 100) / 100;
       liquidadoUsd = Math.round(liquidadoUsd * 100) / 100;
       liquidadoBs = Math.round(liquidadoBs * 100) / 100;
+      bonoRedondeoMovUsd = Math.round(bonoRedondeoMovUsd * 100) / 100;
+      bonoRedondeoMovBs = Math.round(bonoRedondeoMovBs * 100) / 100;
       tardanzasUsd = Math.round(tardanzasUsd * 100) / 100;
       tardanzasBs = Math.round(tardanzasBs * 100) / 100;
 
@@ -816,10 +909,11 @@ export const BalanceView: React.FC<Props> = ({
         0,
         Number((comisionUSD - tardanzasUsd - adelantosUsd).toFixed(2))
       );
-      const redondeoUsd =
+      const redondeoLegacyUsd =
         liquidadoUsd > netoAntesLiquidar
           ? Math.round((liquidadoUsd - netoAntesLiquidar) * 100) / 100
           : 0;
+      const redondeoUsd = Math.round((bonoRedondeoMovUsd + redondeoLegacyUsd) * 100) / 100;
 
       const pendienteUsd = Math.max(
         0,
@@ -840,6 +934,8 @@ export const BalanceView: React.FC<Props> = ({
         liquidadoUsd,
         liquidadoBs,
         redondeoUsd,
+        bonoRedondeoMovUsd,
+        bonoRedondeoMovBs,
         yaPagadoUsd,
         yaPagadoBs,
         tardanzasUsd,
@@ -874,6 +970,8 @@ export const BalanceView: React.FC<Props> = ({
         liquidadoUsd: 0,
         liquidadoBs: 0,
         redondeoUsd: 0,
+        bonoRedondeoMovUsd: 0,
+        bonoRedondeoMovBs: 0,
         yaPagadoUsd: 0,
         yaPagadoBs: 0,
         tardanzasUsd: 0,
@@ -1599,11 +1697,11 @@ export const BalanceView: React.FC<Props> = ({
                     {p.liquidadoUsd > 0 && (
                       <span className="block text-[9px] text-emerald-700 font-semibold tabular-nums leading-tight mt-0.5">
                         Pagado: -{formatUSD(p.liquidadoUsd)}
-                        {p.redondeoUsd > 0 && (
-                          <span className="text-[#047857] font-bold">
-                            {` (+${formatUSD(p.redondeoUsd)} redondeo)`}
-                          </span>
-                        )}
+                      </span>
+                    )}
+                    {p.redondeoUsd > 0 && (
+                      <span className="block text-[9px] text-[#047857] font-bold tabular-nums leading-tight mt-0.5">
+                        Bono redondeo: +{formatUSD(p.redondeoUsd)}
                       </span>
                     )}
                     {p.tardanzasUsd > 0 && (
@@ -1653,11 +1751,11 @@ export const BalanceView: React.FC<Props> = ({
                     {resumenPorPuesto.totalLiquidado > 0 && (
                       <span className="block text-[9px] text-emerald-700 font-semibold tabular-nums leading-tight mt-0.5">
                         Pagado: -{formatUSD(resumenPorPuesto.totalLiquidado)}
-                        {resumenPorPuesto.totalRedondeo > 0 && (
-                          <span className="text-[#047857] font-bold">
-                            {` (+${formatUSD(resumenPorPuesto.totalRedondeo)} redondeo)`}
-                          </span>
-                        )}
+                      </span>
+                    )}
+                    {resumenPorPuesto.totalRedondeo > 0 && (
+                      <span className="block text-[9px] text-[#047857] font-bold tabular-nums leading-tight mt-0.5">
+                        Bono redondeo: +{formatUSD(resumenPorPuesto.totalRedondeo)}
                       </span>
                     )}
                     {resumenPorPuesto.totalTardanzas > 0 && (

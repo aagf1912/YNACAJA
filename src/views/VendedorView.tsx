@@ -539,12 +539,14 @@ export const VendedorView: React.FC<Props> = ({
     );
   }, [adelantosMovimientos, infoSemanaGanancias.semanaInicio, fechaDomingoSemanaGanancias]);
 
-  // Sumatoria de adelantos, liquidaciones pagadas y descuentos por tardanza en la semana seleccionada
+  // Sumatoria de adelantos, liquidaciones pagadas, bono redondeo y descuentos por tardanza en la semana seleccionada
   const {
     adelantosSemanaUSD,
     adelantosSemanaBs,
     liquidadoSemanaUSD,
     liquidadoSemanaBs,
+    bonoRedondeoMovSemanaUSD,
+    bonoRedondeoMovSemanaBs,
     yaPagadoSemanaUSD,
     yaPagadoSemanaBs,
     tardanzasSemanaUSD,
@@ -555,6 +557,8 @@ export const VendedorView: React.FC<Props> = ({
     let sumAdelBs = 0;
     let sumLiqUSD = 0;
     let sumLiqBs = 0;
+    let sumBonoUSD = 0;
+    let sumBonoBs = 0;
     let sumTardUSD = 0;
     let sumTardBs = 0;
     const tasaActual = tasaEfectiva > 0 ? tasaEfectiva : (tasaDia > 0 ? tasaDia : 1);
@@ -578,7 +582,11 @@ export const VendedorView: React.FC<Props> = ({
         sumTardBs += mBs;
       } else {
         const descLower = (m.descripcion || '').toLowerCase();
-        if (descLower.includes('liquidación') || descLower.includes('liquidacion')) {
+        if (descLower.includes('bono redondeo')) {
+          // Bono / regalo por redondeo: NO se descuenta de las comisiones del vendedor
+          sumBonoUSD += mUSD;
+          sumBonoBs += mBs;
+        } else if (descLower.includes('liquidación') || descLower.includes('liquidacion')) {
           sumLiqUSD += mUSD;
           sumLiqBs += mBs;
         } else {
@@ -592,6 +600,8 @@ export const VendedorView: React.FC<Props> = ({
     sumAdelBs = Math.round(sumAdelBs * 100) / 100;
     sumLiqUSD = Math.round(sumLiqUSD * 100) / 100;
     sumLiqBs = Math.round(sumLiqBs * 100) / 100;
+    sumBonoUSD = Math.round(sumBonoUSD * 100) / 100;
+    sumBonoBs = Math.round(sumBonoBs * 100) / 100;
     const sumUSD = Math.round((sumAdelUSD + sumLiqUSD) * 100) / 100;
     const sumBs = Math.round((sumAdelBs + sumLiqBs) * 100) / 100;
     sumTardUSD = Math.round(sumTardUSD * 100) / 100;
@@ -603,6 +613,8 @@ export const VendedorView: React.FC<Props> = ({
       adelantosSemanaBs: sumAdelBs,
       liquidadoSemanaUSD: sumLiqUSD,
       liquidadoSemanaBs: sumLiqBs,
+      bonoRedondeoMovSemanaUSD: sumBonoUSD,
+      bonoRedondeoMovSemanaBs: sumBonoBs,
       yaPagadoSemanaUSD: sumUSD,
       yaPagadoSemanaBs: sumBs,
       tardanzasSemanaUSD: sumTardUSD,
@@ -697,16 +709,18 @@ export const VendedorView: React.FC<Props> = ({
     return Math.max(0, Number((comisionSemanaUSD - yaPagadoSemanaUSD - tardanzasSemanaUSD).toFixed(2)));
   }, [comisionSemanaUSD, yaPagadoSemanaUSD, tardanzasSemanaUSD]);
 
-  // Bono por redondeo hacia arriba en la liquidación (si el admin pagó más que el neto antes de liquidar)
+  // Bono por redondeo hacia arriba en la liquidación (suma Bono Redondeo explícito + cualquier excedente histórico)
   const redondeoSemanaUSD = useMemo(() => {
     const netoAntesLiquidar = Math.max(
       0,
       Number((comisionSemanaUSD - tardanzasSemanaUSD - adelantosSemanaUSD).toFixed(2))
     );
-    return liquidadoSemanaUSD > netoAntesLiquidar
-      ? Math.round((liquidadoSemanaUSD - netoAntesLiquidar) * 100) / 100
-      : 0;
-  }, [comisionSemanaUSD, tardanzasSemanaUSD, adelantosSemanaUSD, liquidadoSemanaUSD]);
+    const redondeoLegacy =
+      liquidadoSemanaUSD > netoAntesLiquidar
+        ? Math.round((liquidadoSemanaUSD - netoAntesLiquidar) * 100) / 100
+        : 0;
+    return Math.round((bonoRedondeoMovSemanaUSD + redondeoLegacy) * 100) / 100;
+  }, [comisionSemanaUSD, tardanzasSemanaUSD, adelantosSemanaUSD, liquidadoSemanaUSD, bonoRedondeoMovSemanaUSD]);
 
   // Día seleccionado en el gráfico interactivo de Mis Ganancias (0 a 6)
   const [diaGananciasIndex, setDiaGananciasIndex] = useState<number>(0);
@@ -1205,7 +1219,15 @@ export const VendedorView: React.FC<Props> = ({
                     <CheckCircle2 size={13} />
                     <span>
                       Liquidación pagada: -{formatUSD(liquidadoSemanaUSD)} ({formatVES(liquidadoSemanaBs)})
-                      {redondeoSemanaUSD > 0 && ` (+${formatUSD(redondeoSemanaUSD)} redondeo)`}
+                    </span>
+                  </span>
+                )}
+                {redondeoSemanaUSD > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-emerald-400/20 text-[#86EFAC] border border-[#86EFAC]/40 shadow-xs">
+                    <Sparkles size={13} />
+                    <span>
+                      Bono redondeo: +{formatUSD(redondeoSemanaUSD)}
+                      {bonoRedondeoMovSemanaBs > 0 ? ` (${formatVES(bonoRedondeoMovSemanaBs)})` : ''}
                     </span>
                   </span>
                 )}
@@ -1264,7 +1286,8 @@ export const VendedorView: React.FC<Props> = ({
                     }
 
                     const esTardanza = ad.categoria === 'Descuento Tardanza';
-                    const concepto = ad.descripcion?.trim() || (esTardanza ? 'Descuento por tardanza' : 'Adelanto');
+                    const esBonoRedondeo = (ad.descripcion || '').toLowerCase().includes('bono redondeo');
+                    const concepto = ad.descripcion?.trim() || (esTardanza ? 'Descuento por tardanza' : esBonoRedondeo ? 'Bono por redondeo' : 'Adelanto');
                     const metodoLabel = esTardanza ? 'Descuento Tardanza' : getMetodoPagoLabel(ad.metodo_pago);
                     const fechaStr = ad.fecha || 'Fecha n/d';
 
@@ -1274,6 +1297,8 @@ export const VendedorView: React.FC<Props> = ({
                         className={`rounded-lg p-2.5 sm:p-3 flex items-center justify-between gap-3 transition-colors border ${
                           esTardanza
                             ? 'bg-amber-500/10 border-amber-400/30 hover:bg-amber-500/15'
+                            : esBonoRedondeo
+                            ? 'bg-emerald-500/10 border-emerald-400/30 hover:bg-emerald-500/15'
                             : 'bg-white/5 hover:bg-white/[0.08] border-white/10'
                         }`}
                       >
@@ -1283,6 +1308,11 @@ export const VendedorView: React.FC<Props> = ({
                             {esTardanza && (
                               <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 shrink-0">
                                 Tardanza
+                              </span>
+                            )}
+                            {esBonoRedondeo && (
+                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-400/20 text-[#86EFAC] border border-emerald-400/40 shrink-0">
+                                Bono
                               </span>
                             )}
                             <span className="text-xs sm:text-sm font-bold text-white truncate">
@@ -1301,11 +1331,11 @@ export const VendedorView: React.FC<Props> = ({
 
                         {/* Monto exacto en USD ($) y Bolívares (Bs) con su tasa BCV */}
                         <div className="text-right shrink-0">
-                          <div className={`text-xs sm:text-sm font-bold font-mono tabular-nums ${esTardanza ? 'text-amber-300' : 'text-white'}`}>
-                            -{formatUSD(mUSD)}
+                          <div className={`text-xs sm:text-sm font-bold font-mono tabular-nums ${esTardanza ? 'text-amber-300' : esBonoRedondeo ? 'text-[#86EFAC]' : 'text-white'}`}>
+                            {esBonoRedondeo ? '+' : '-'}{formatUSD(mUSD)}
                           </div>
                           <div className={`text-[11px] font-semibold font-mono tabular-nums mt-0.5 ${esTardanza ? 'text-amber-200/80' : 'text-[#86EFAC]'}`}>
-                            -{formatVES(mBs)}
+                            {esBonoRedondeo ? '+' : '-'}{formatVES(mBs)}
                           </div>
                           {tasaM > 0 && (
                             <div className="text-[10px] text-zinc-400 font-sans tabular-nums mt-0.5">
